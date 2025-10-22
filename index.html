@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Dynasty Hockey — Sim + League + Shop</title>
+<style>
+:root{--bg:#0f172a;--panel:#111827;--muted:#9aa8b2;--accent:#ffd700;--btn:#2563eb}
+body{margin:0;background:var(--bg);color:#fff;font-family:Inter, Arial, sans-serif;padding:14px}
+header{display:flex;align-items:center;justify-content:space-between}
+h1{margin:6px 0 12px;font-size:20px}
+.top-left{display:flex;gap:8px;align-items:center}
+.top-right{display:flex;gap:8px}
+button{background:var(--btn);border:none;padding:8px 12px;border-radius:8px;color:#fff;cursor:pointer;font-weight:700}
+#container{display:flex;gap:14px;margin-top:12px}
+#main{flex:1}
+#rightPanel{width:320px;background:#0b1220;padding:12px;border-radius:10px}
+.panelBtn{display:block;width:100%;text-align:left;margin:8px 0;padding:10px;border-radius:8px;background:#0f1724}
+#stats{margin-top:8px;font-size:13px}
+#log{margin-top:12px;height:220px;overflow:auto;background:#0b1220;padding:10px;border-radius:8px;text-align:left}
+.modal{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:linear-gradient(#000000a0,#000000c0);z-index:50}
+.card{background:#0c1218;border-radius:10px;padding:18px;color:#fff;width:820px;max-width:96%}
+.row{display:flex;gap:10px}
+table{width:100%;border-collapse:collapse}
+th,td{padding:6px;border-bottom:1px solid rgba(255,255,255,0.04);font-size:13px}
+.small{font-size:12px;color:var(--muted)}
+.tpBadge{background:#111; padding:6px 8px;border-radius:8px;color:var(--accent);font-weight:700}
+</style>
+</head>
+<body>
+<header>
+  <div class="top-left">
+    <h1>DYNASTY HOCKEY — Player Simulator</h1>
+    <button id="playBtn">Play Next Game</button>
+    <button id="sim10Btn">Sim 10 Games</button>
+  </div>
+  <div class="top-right">
+    <div class="tpBadge">TP: <span id="tpTop">0</span></div>
+    <div class="tpBadge">$JW: <span id="jwTop">0</span></div>
+  </div>
+</header>
+<div id="container">
+  <div id="main">
+    <div id="stats"></div>
+    <div id="log"></div>
+  </div>
+  <aside id="rightPanel">
+    <div style="font-weight:800">Menu</div>
+    <button class="panelBtn" id="teamBtn">My Team</button>
+    <button class="panelBtn" id="leagueBtn">League</button>
+    <button class="panelBtn" id="rosterBtn">Roster</button>
+    <button class="panelBtn" id="shopBtn">Shop & Investments</button>
+    <button class="panelBtn" id="awardsBtn">Awards History</button>
+    <div style="margin-top:12px" class="small">Tip: Use Development (OVR) from Awards or overlay to upgrade player.</div>
+  </aside>
+</div>
+
+<!-- Modals -->
+<div class="modal" id="leagueModal"><div class="card"><h2>League Overview</h2><div id="leagueContent"></div><div style="text-align:right;margin-top:8px"><button onclick="closeModal('leagueModal')">Close</button></div></div></div>
+<div class="modal" id="teamModal"><div class="card"><h2>My Team</h2><div id="teamContent"></div><div style="text-align:right;margin-top:8px"><button onclick="closeModal('teamModal')">Close</button></div></div></div>
+<div class="modal" id="rosterModal"><div class="card"><h2>Roster</h2><div id="rosterContent"></div><div style="text-align:right;margin-top:8px"><button onclick="closeModal('rosterModal')">Close</button></div></div></div>
+<div class="modal" id="shopModal"><div class="card"><h2>Shop & Investments</h2><div id="shopContent"></div><div style="text-align:right;margin-top:8px"><button onclick="closeModal('shopModal')">Close</button></div></div></div>
+<div class="modal" id="awardsModal"><div class="card"><h2>Awards History</h2><div id="awardsContent"></div><div style="text-align:right;margin-top:8px"><button onclick="closeModal('awardsModal')">Close</button></div></div></div>
+
+<script>
+// ----------------- State -----------------
+const STORAGE_KEY = 'dynasty_hockey_v6';
+let state = loadState() || defaultState();
+let league = state.league || generateLeague();
+updateTopBar();
+
+// ----------------- Defaults -----------------
+function defaultAttributes(type){
+  const attributes = {
+    'Scoring': {
+      Offense: { Shooting: 80, Passing: 70, PuckControl: 75 },
+      Defense: { Checking: 60, StickChecking: 65 },
+      Physicality: { Speed: 80, Strength: 70 },
+      Mental: { Vision: 75, HockeyIQ: 70 }
+    },
+    'Goalie': {
+      Goalie: { Reflexes: 80, Positioning: 75, GloveSave: 70, StickSave: 65 }
+    }
+  };
+  return attributes[type] || attributes['Scoring'];
+}
+
+function defaultState(){
+  return {
+    name:'R. Prospect', position:'C', type:'Scoring', age:18, season:1, games:0, goals:0, assists:0, wins:0,
+    tp:0, jw:50000, ovr:62, legacyStars:0, retired:false,
+    attributes: defaultAttributes('Scoring'),
+    investments: {},
+    awardHistory:{}, achievements:[], league: null
+  }
+}
+
+function saveState(){ state.league = league; localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+function loadState(){ try{ return JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch(e){ return null; }
+
+// ----------------- League -----------------
+const NHL_CITIES = ['Anaheim','Arizona','Boston','Buffalo','Calgary','Carolina','Chicago','Colorado','Columbus','Dallas','Detroit','Edmonton','Florida','Los Angeles','Minnesota','Montreal','Nashville','New Jersey','NY Islanders','NY Rangers','Ottawa','Philadelphia','Pittsburgh','San Jose','Seattle','St Louis','Tampa Bay','Toronto','Vancouver','Vegas','Washington','Winnipeg'];
+
+function generateLeague(){
+  const teams = [];
+  for(let i=0;i<32;i++){
+    const city = NHL_CITIES[i%NHL_CITIES.length];
+    const name = `${city} ${randomTeamSuffix()}`;
+    const roster = generateRoster();
+    const avg = Math.round(roster.reduce((s,p)=>s+p.ovr,0)/roster.length);
+    teams.push({id:i,name,roster,avgOVR:avg});
+  }
+  nudgeLeagueTo85(teams);
+  state.league = teams;
+  saveState();
+  return teams;
+}
+
+function randomTeamSuffix(){ const suffixes=['Blades','Mammoths','Waves','Thunder','Bears','Kings','Jets','Rangers','Sharks','Canucks','Flames','Stars']; return suffixes[Math.floor(Math.random()*suffixes.length)]; }
+function generateRoster(){
+  const roster = [];
+  for(let i=0;i<20;i++){
+    const name = randomPlayerName();
+    let ov = Math.round(82 + Math.random()*8); if(Math.random()<0.08) ov = 90 + Math.floor(Math.random()*6);
+    roster.push({name,ovr:ov,position:randomPosition()});
+  }
+  return roster;
+}
+
+function nudgeLeagueTo85(teams){
+  let avg = Math.round(teams.reduce((s,t)=>s + t.roster.reduce((ss,p)=>ss+p.ovr,0)/t.roster.length,0)/teams.length);
+  const target = 85; const diff = target - avg;
+  if(Math.abs(diff) < 1) return;
+  teams.forEach(t=>{ t.roster.forEach(p=>{ p.ovr = Math.max(50, Math.min(99, Math.round(p.ovr + diff/2 + (Math.random()-0.5)*2))); }); t.avgOVR = Math.round(t.roster.reduce((s,p)=>s+p.ovr,0)/t.roster.length); });
+}
+
+function randomPlayerName(){ const first=['Connor','Auston','Sid','Nathan','Leon','Patrick','Auston','Mitch','Brad']; const last=['Smith','Johnson','Brown','Williams','Davis','Miller','Wilson','Moore','Taylor']; return `${first[Math.floor(Math.random()*first.length)]} ${last[Math.floor(Math.random()*last.length)]}`; }
+function randomPosition(){ const pos=['LW','C','RW','LD','RD']; return pos[Math.floor(Math.random()*pos.length)]; }
+
+// ----------------- Top Bar -----------------
+function updateTopBar() {
+  document.getElementById('tpTop').textContent = state.tp;
+  document.getElementById('jwTop').textContent = state.jw.toLocaleString();
+}
+
+// ----------------- Game Simulation -----------------
+function playNextGame(){
+  state.games++;
+  const opponent = league[Math.floor(Math.random()*league.length)];
+  const goals = Math.floor(Math.random()*3);
+  const assists = Math.floor(Math.random()*2);
+  state.goals += goals;
+  state.assists += assists;
+
+  const playerTeamOVR = state.ovr + 3;
+  const opponentOVR = opponent.avgOVR + Math.floor(Math.random()*5);
+  const win = playerTeamOVR >= opponentOVR;
+  if(win) state.wins++;
+
+  if(state.games % 10 === 0) state.tp++;
+
+  const log = document.getElementById('log');
+  log.innerHTML = `<b>Game ${state.games} vs ${opponent.name}:</b> ${win?'Win':'Loss'} | Goals: ${goals}, Assists: ${assists}<br>` + log.innerHTML;
+
+  updateTopBar();
+  saveState();
+}
+
+document.getElementById('playBtn').onclick = playNextGame;
+document.getElementById('sim10Btn').onclick = ()=>{for(let i=0;i<10;i++)playNextGame();};
+
+// ----------------- Modals -----------------
+document.getElementById('teamBtn').onclick = ()=>{
+  const teamDiv = document.getElementById('teamContent');
+  teamDiv.innerHTML = `<h3>${state.name}'s Team</h3>
+    <p>Position: ${state.position} | OVR: ${state.ovr}</p>
+    <p>Games: ${state.games} | Wins: ${state.wins} | Goals: ${state.goals} | Assists: ${state.assists}</p>`;
+  document.getElementById('teamModal').style.display='flex';
+};
+document.getElementById('leagueBtn').onclick = ()=>{
+  const leagueDiv = document.getElementById('leagueContent');
+  leagueDiv.innerHTML = `<table><tr><th>Team</th><th>Avg OVR</th></tr>` + 
+    league.map(t=>`<tr><td>${t.name}</td><td>${t.avgOVR}</td></tr>`).join('') + `</table>`;
+  document.getElementById('leagueModal').style.display='flex';
+};
+document.getElementById('shopBtn').onclick = ()=>{
+  const shopDiv = document.getElementById('shopContent');
+  shopDiv.innerHTML = `
+  <h3>Shop & Investments</h3>
+  <button onclick="buyInvestment('Personal Trainer',50000)">Personal Trainer ($50K)</button>
+  <button onclick="buyInvestment('Elite Nutritionist',500000)">Elite Nutritionist ($500K)</button>
+  <p>Your $JW: ${state.jw.toLocaleString()}</p>`;
+  document.getElementById('shopModal').style.display='flex';
+};
+function buyInvestment(name,cost){
+  if(state.jw>=cost){ state.jw-=cost; state.investments[name]=(state.investments[name]||0)+1; alert(`${name} purchased!`); updateTopBar(); saveState(); }
+  else alert('Not enough $JW!');
+}
+document.getElementById('awardsBtn').onclick = ()=>{
+  const awardsDiv = document.getElementById('awardsContent');
+  awardsDiv.innerHTML = `<p>End of Season Awards will appear here.</p>`;
+  document.getElementById('awardsModal').style.display='flex';
+};
+function closeModal(id){ document.getElementById(id).style.display='none'; }
+</script>
+</body>
+</html>
